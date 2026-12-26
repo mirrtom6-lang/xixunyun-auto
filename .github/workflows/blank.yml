@@ -1,25 +1,22 @@
 name: 习讯云自动签到
-
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
   schedule:
-    - cron: 0 0 * * *
-
+    - cron: "5 0 * * *"
+permissions:
+  contents: read
 jobs:
   sign:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v2
-      # 使用 node:10
-      - name: use Node.js 10.x
-        uses: actions/setup-node@v1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 10.x
-      # npm install
-      - name: 签到日志
+          node-version: "20"
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: Submit check-in
         env:
           ACCOUNT: ${{ secrets.ACCOUNT }}
           PASSWORD: ${{ secrets.PASSWORD }}
@@ -28,9 +25,4 @@ jobs:
           LATITUDE: ${{ secrets.LATITUDE }}
           LONGITUDE: ${{ secrets.LONGITUDE }}
           SCHOOL_ID: ${{ secrets.SCHOOL_ID }}
-          EMAIL: ${{ secrets.EMAIL }}
-          CODE: ${{ secrets.CODE }}
-          TOKEN: ${{ secrets.TOKEN }}
-        run: |
-          npm install
-          node app.js
+        run: node app.js
