@@ -1,70 +1,28 @@
-const axios = require('axios')
-const qs = require('./utils/qs')
-const sendEmail = require('./utils/email') //需要邮件通知请配置CODE和EMAIL，自己发给自己，并且下面注释打开
-const data = qs.data
-const signdata = qs.signdata
-const headers = qs.headers
-const loginApi = qs.loginApi
+const axios = require('axios');
+const qs = require('./utils/qs');
 
-// 签到并提交每日体温报告 
-login().then((token) => {
-  sign(token)
-  studentReportInfo(token)
-})
+async function main() {
+  const required = ['ACCOUNT', 'PASSWORD', 'SCHOOL_ID', 'ADDRESS', 'ADDRESS_NAME', 'LATITUDE', 'LONGITUDE'];
+  const missing = required.filter(name => !process.env[name]);
+  if (missing.length) throw new Error('Missing configuration: ' + missing.join(', '));
 
-//登录
-function login() {
-  return new Promise((resolve, reject) => {
-    axios.post(loginApi, data, { headers }).then((res) => {
-      if (res && res.data && res.data.data) {
-        resolve(res.data.data.token)
-      } else {
-        reject()
-      }
-    })
-  })
+  const now = new Date();
+  const beijing = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  const minutes = beijing.getUTCHours() * 60 + beijing.getUTCMinutes();
+  if (minutes < 480 || minutes > 510) throw new Error('Outside the permitted 08:00–08:30 Beijing time window.');
+
+  const options = { headers: qs.headers, timeout: 15000 };
+  const login = await axios.post(qs.loginApi, qs.data, options);
+  const token = login.data && login.data.data && login.data.data.token;
+  if (!token) throw new Error('Login failed; check the account and school settings.');
+  const result = await axios.post(qs.signApi(token), qs.signdata, options);
+  const code = result.data && result.data.code;
+  console.log('Sign-in response code:', code);
+  if (code !== 20000) throw new Error('Sign-in was not confirmed; check the service response.');
+  console.log('Sign-in request accepted. Verify the record in 习讯云.');
 }
 
-//签到提交
-function sign(token) {
-  const signApi = qs.signApi(token)
-  axios.post(signApi, signdata, { headers }).then((res) => {
-    if (res && res.data) {
-      console.log(res.data.code + ',' + res.data.message)
-      wechatSend('习讯云签到提交', res.data.message)
-      // sendEmail('习讯云签到提交', res.data.message)
-    }
-  })
-}
-
-//日报提交
-function studentReportInfo(token) {
-  const studentReportApi = qs.studentReportApi(token)
-  const studentReportCommitApi = qs.studentReportCommitApi(token)
-  axios.get(studentReportApi).then((res) => {
-    if (res.data.code === 20000) {
-      const { family_name, family_phone } = res.data.data.list[0]
-      const reportForm = qs.reportdata(family_name, family_phone)
-      axios.post(studentReportCommitApi, reportForm).then((res) => {
-        console.log(res.data.code + ',' + res.data.message)
-        wechatSend('习讯云日报提交', res.data.message)
-        // sendEmail('习讯云日报提交', res.data.message)
-      })
-    }
-  })
-}
-
-//推送微信通知
-function wechatSend(type, msg) {
-  const params = {
-    token: qs.token,
-    title: type,
-    content: msg
-  }
-  axios.get('http://www.pushplus.plus/send', { params }).then((res) => {
-    console.log(res)
-    if (res && res.data && res.data.code === 200) {
-      console.log(type + ',发送微信推送成功')
-    }
-  })
-}
+main().catch(error => {
+  console.error(error.response ? 'Request failed with HTTP ' + error.response.status : error.message);
+  process.exitCode = 1;
+});
